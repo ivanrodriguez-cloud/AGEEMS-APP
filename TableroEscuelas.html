@@ -22,6 +22,11 @@
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
+  <!-- Librerías de Exportación (Excel XLSX y PDF) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
   <style>
     body { font-family: 'Poppins', sans-serif; }
     .dropdown-excel { display: none; }
@@ -103,7 +108,15 @@
         <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col gap-3">
           <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 w-full">
             <h2 class="text-base sm:text-lg font-bold text-slate-800">Registros Consolidados</h2>
-            <input type="text" id="input-filtro" onkeyup="filtrarTabla()" placeholder="Buscar por CCT, Escuela o Rubro..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-[#C6004C]">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <input type="text" id="input-filtro" onkeyup="filtrarTabla()" placeholder="Buscar por CCT, Escuela o Rubro..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-[#C6004C]">
+              <button type="button" onclick="abrirModalDescarga()" class="bg-[#C6004C] hover:bg-[#a3003e] text-white font-semibold px-3.5 py-1.5 rounded-lg text-xs sm:text-sm transition-all shadow-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+                </svg>
+                Descargar Archivo
+              </button>
+            </div>
           </div>
 
           <!-- FILTROS GENERACIÓN GENERAL (CON SALTO DE LÍNEA Y CONTADOR) -->
@@ -549,6 +562,85 @@
     </main>
   </div>
 
+  <!-- MODAL DE DESCARGA PERSONALIZADA (TABLERO GENERAL) -->
+  <div id="modal-descarga-general" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 relative">
+      <button type="button" onclick="cerrarModalDescarga()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg font-bold">✕</button>
+      
+      <div class="border-b pb-3 mb-4">
+        <span class="inline-block bg-rose-50 text-[#C6004C] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase mb-1">Exportación de Datos</span>
+        <h3 class="text-lg font-bold text-slate-900">Descargar Registros Consolidados</h3>
+        <p class="text-xs text-slate-500">Personaliza los registros, la información a incluir y el formato de salida.</p>
+      </div>
+
+      <div class="space-y-4 text-xs">
+        <!-- 1. Selección de registros -->
+        <div>
+          <label class="block font-bold text-slate-700 mb-1.5">1. Registros a exportar:</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 border rounded-xl p-2.5 cursor-pointer hover:bg-slate-50 has-[:checked]:border-[#C6004C] has-[:checked]:bg-rose-50/40">
+              <input type="radio" name="export-alcance" value="filtrados" checked class="text-[#C6004C] focus:ring-[#C6004C]">
+              <div>
+                <span class="font-semibold text-slate-800 block">Registros filtrados actuales</span>
+                <span id="export-count-filtrados" class="text-[10px] text-slate-500">0 registros seleccionados</span>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 border rounded-xl p-2.5 cursor-pointer hover:bg-slate-50 has-[:checked]:border-[#C6004C] has-[:checked]:bg-rose-50/40">
+              <input type="radio" name="export-alcance" value="todos" class="text-[#C6004C] focus:ring-[#C6004C]">
+              <div>
+                <span class="font-semibold text-slate-800 block">Todos los registros</span>
+                <span id="export-count-todos" class="text-[10px] text-slate-500">0 registros en total</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. Selección de columnas / información -->
+        <div>
+          <div class="flex justify-between items-center mb-1.5">
+            <label class="font-bold text-slate-700">2. Información a incluir en el archivo:</label>
+            <div class="flex gap-2 text-[11px]">
+              <button type="button" onclick="toggleColumnasExport(true)" class="text-[#C6004C] font-semibold hover:underline">Seleccionar todos</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" onclick="toggleColumnasExport(false)" class="text-slate-500 hover:underline">Limpiar</button>
+            </div>
+          </div>
+          <div id="export-columnas-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-slate-50 border rounded-xl p-3 max-h-52 overflow-y-auto">
+            <!-- Se llena dinámicamente con las columnas disponibles -->
+          </div>
+        </div>
+
+        <!-- 3. Selección de formato -->
+        <div>
+          <label class="block font-bold text-slate-700 mb-1.5">3. Formato de descarga:</label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="flex items-center justify-center gap-2 border rounded-xl p-2.5 cursor-pointer hover:bg-slate-50 has-[:checked]:border-[#C6004C] has-[:checked]:bg-rose-50/40">
+              <input type="radio" name="export-formato" value="xlsx" checked class="text-[#C6004C] focus:ring-[#C6004C]">
+              <span class="font-bold text-emerald-700">📗 Excel (.xlsx)</span>
+            </label>
+            <label class="flex items-center justify-center gap-2 border rounded-xl p-2.5 cursor-pointer hover:bg-slate-50 has-[:checked]:border-[#C6004C] has-[:checked]:bg-rose-50/40">
+              <input type="radio" name="export-formato" value="csv" class="text-[#C6004C] focus:ring-[#C6004C]">
+              <span class="font-bold text-slate-700">📄 CSV (.csv)</span>
+            </label>
+            <label class="flex items-center justify-center gap-2 border rounded-xl p-2.5 cursor-pointer hover:bg-slate-50 has-[:checked]:border-[#C6004C] has-[:checked]:bg-rose-50/40">
+              <input type="radio" name="export-formato" value="pdf" class="text-[#C6004C] focus:ring-[#C6004C]">
+              <span class="font-bold text-rose-700">📕 PDF (.pdf)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-5 pt-3 border-t flex justify-end gap-2">
+        <button type="button" onclick="cerrarModalDescarga()" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-600 hover:bg-slate-50">
+          Cancelar
+        </button>
+        <button type="button" onclick="ejecutarDescargaGeneral()" class="bg-[#C6004C] hover:bg-[#a3003e] text-white text-xs font-bold px-5 py-2 rounded-xl shadow-sm">
+          ⬇️ Descargar ahora
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL DE DETALLES GENERAL -->
   <div id="modal-detalles" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl border w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 relative">
@@ -777,6 +869,130 @@
 
     function cerrarModal() {
       document.getElementById("modal-detalles").classList.add("hidden");
+    }
+
+    /* -------------------------------------------------------------------------- */
+    /* EXPORTACIÓN / DESCARGA PERSONALIZADA DEL TABLERO GENERAL                   */
+    /* -------------------------------------------------------------------------- */
+
+    const COLUMNAS_EXPORTACION = [
+      { id: "RUBRO_PROYECTO", label: "Rubro", checked: true, getter: i => i.RUBRO_PROYECTO || "" },
+      { id: "CCT", label: "CCT / Clave", checked: true, getter: i => i.CCT || i["CLAVE ESCUELA"] || "" },
+      { id: "ESCUELA", label: "Escuela / Plantel", checked: true, getter: i => obtenerNombreEscuelaFlexible(i) },
+      { id: "CLAVE_INMUEBLE", label: "Clave del Inmueble", checked: false, getter: i => i["CLAVE DEL INMUEBLE"] || i["CLAVE_INMUEBLE"] || "" },
+      { id: "MUNICIPIO", label: "Municipio", checked: true, getter: i => i.MUNICIPIO || "" },
+      { id: "OPD", label: "OPD", checked: true, getter: i => i.OPD || "" },
+      { id: "DESCRIPCION", label: "Descripción / Detalle", checked: true, getter: i => i.DESCRIPCION || i.OBRA || "" },
+      { id: "ESTATUS", label: "Estatus del Proceso", checked: true, getter: i => i.ESTATUS_PROCESO || i.ESTATUS || "" },
+      { id: "RESPONSABLE", label: "Responsable", checked: false, getter: i => i.RESPONSABLE || "" },
+      { id: "FECHA", label: "Fecha 1ª Solicitud", checked: true, getter: i => formatearFechaDDMMYYYY(i["FECHA DE PRIMERA SOLICITUD"] || i["FECHA_SOLICITUD"] || i["FECHA SOLICITUD"] || i["FECHA"]) },
+      { id: "FONDO", label: "Fondo", checked: true, getter: i => i.FONDO || "" },
+      { id: "ID_INTERNO", label: "Identificador Interno", checked: false, getter: i => i["IDENTIFICADOR INTERNO"] || i["ID_INTERNO"] || "" },
+      { id: "OFICIOS", label: "Oficios", checked: false, getter: i => i.OFICIOS || "" },
+      { id: "MONTO_ASIGNADO", label: "Monto Asignado", checked: true, getter: i => i["MONTO ASIGNADO"] || i["MONTO_ASIGNADO"] || "" },
+      { id: "MONTO_EJERCIDO", label: "Monto Ejercido", checked: true, getter: i => i["MONTO EJERCIDO"] || i["MONTO_EJERCIDO"] || "" },
+      { id: "URL_EXPEDIENTE", label: "URL Expediente", checked: false, getter: i => i.URL_EXPEDIENTE || "" }
+    ];
+
+    function abrirModalDescarga() {
+      if (!datosConsolidados || datosConsolidados.length === 0) {
+        alert("Aún no se han cargado registros para descargar.");
+        return;
+      }
+
+      document.getElementById("export-count-filtrados").textContent = `${datosFiltrados.length} registro(s) visibles`;
+      document.getElementById("export-count-todos").textContent = `${datosConsolidados.length} registro(s) en total`;
+
+      const grid = document.getElementById("export-columnas-grid");
+      if (grid.children.length === 0) {
+        grid.innerHTML = COLUMNAS_EXPORTACION.map(col => `
+          <label class="flex items-center gap-2 p-1.5 bg-white border rounded-lg cursor-pointer hover:bg-rose-50/40">
+            <input type="checkbox" value="${col.id}" ${col.checked ? "checked" : ""} class="chk-export-col rounded text-[#C6004C] focus:ring-[#C6004C]">
+            <span class="text-slate-700 font-medium truncate">${col.label}</span>
+          </label>
+        `).join("");
+      }
+
+      document.getElementById("modal-descarga-general").classList.remove("hidden");
+    }
+
+    function cerrarModalDescarga() {
+      document.getElementById("modal-descarga-general").classList.add("hidden");
+    }
+
+    function toggleColumnasExport(estado) {
+      document.querySelectorAll(".chk-export-col").forEach(chk => chk.checked = estado);
+    }
+
+    function ejecutarDescargaGeneral() {
+      const alcance = document.querySelector('input[name="export-alcance"]:checked')?.value || "filtrados";
+      const formato = document.querySelector('input[name="export-formato"]:checked')?.value || "xlsx";
+      const idsSeleccionados = Array.from(document.querySelectorAll(".chk-export-col:checked")).map(c => c.value);
+
+      if (idsSeleccionados.length === 0) {
+        alert("Selecciona al menos una columna de información para descargar.");
+        return;
+      }
+
+      const fuenteDatos = alcance === "todos" ? datosConsolidados : datosFiltrados;
+      if (!fuenteDatos || fuenteDatos.length === 0) {
+        alert("No hay registros disponibles en la selección actual.");
+        return;
+      }
+
+      const colsActivas = COLUMNAS_EXPORTACION.filter(c => idsSeleccionados.includes(c.id));
+      const headers = colsActivas.map(c => c.label);
+      const filas = fuenteDatos.map(item => colsActivas.map(c => c.getter(item)));
+
+      const fechaStr = new Date().toISOString().slice(0, 10);
+      const nombreBase = `Tablero_SEMS_${fechaStr}`;
+
+      if (formato === "xlsx") {
+        if (typeof XLSX === "undefined") {
+          alert("La librería Excel aún se está cargando. Intenta de nuevo en un momento.");
+          return;
+        }
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...filas]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Tablero SEMS");
+        XLSX.writeFile(wb, `${nombreBase}.xlsx`);
+      } 
+      else if (formato === "csv") {
+        const escaparCSV = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+        const contenidoCSV = "\uFEFF" + [headers.map(escaparCSV).join(","), ...filas.map(r => r.map(escaparCSV).join(","))].join("\n");
+        const blob = new Blob([contenidoCSV], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `${nombreBase}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+      } 
+      else if (formato === "pdf") {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          alert("La librería PDF aún se está cargando. Intenta de nuevo en un momento.");
+          return;
+        }
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
+        doc.setFontSize(13);
+        doc.setTextColor(198, 0, 76);
+        doc.text("Tablero de Control y Estadística SEMS - Registros Consolidados", 40, 35);
+        doc.setFontSize(9);
+        doc.setTextColor(100);
+        doc.text(`Fecha de generación: ${formatearFechaDDMMYYYY(fechaStr)} | Total de registros: ${filas.length}`, 40, 50);
+
+        doc.autoTable({
+          head: [headers],
+          body: filas,
+          startY: 62,
+          styles: { fontSize: 7, cellPadding: 3, overflow: "linebreak" },
+          headStyles: { fillColor: [198, 0, 76], textColor: 255, fontStyle: "bold" },
+          alternateRowStyles: { fillColor: [248, 250, 252] }
+        });
+        doc.save(`${nombreBase}.pdf`);
+      }
+
+      cerrarModalDescarga();
     }
 
     /* -------------------------------------------------------------------------- */
