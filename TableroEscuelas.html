@@ -523,12 +523,19 @@
               <div id="mapa-eventos" class="w-full h-[450px] rounded-lg"></div>
             </div>
             <div class="lg:col-span-5 space-y-3 bg-white p-4 rounded-xl border">
-              <h3 class="text-xs font-bold text-slate-700">Eventos en esta Ubicación</h3>
+              <div class="flex justify-between items-center gap-2">
+                <h3 class="text-xs font-bold text-slate-700">Eventos en esta Ubicación</h3>
+                <button type="button" id="btn-limpiar-filtro-mapa" onclick="limpiarFiltroMapaEventos()" class="hidden text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-2.5 py-1 rounded-lg">
+                  🔄 Ver todos
+                </button>
+              </div>
+              <!-- Buscador global de eventos (sin importar ubicación) -->
+              <input type="text" id="input-buscar-evento" onkeyup="aplicarFiltrosEventos()" placeholder="🔍 Buscar evento por nombre, ID, solicitante o correo..." class="w-full border border-slate-300 p-2 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#C6004C]">
               <select id="select-eventos-ubicacion" onchange="mostrarDetalleEventoSeleccionado()" class="w-full border p-2 rounded-lg text-xs">
-                <option value="">Selecciona un marcador en el mapa...</option>
+                <option value="">Cargando eventos...</option>
               </select>
               <div id="tarjeta-contador-eventos" class="bg-rose-50 border border-rose-200 text-[#C6004C] p-3 rounded-lg text-center font-bold text-xs">
-                📍 Ningún marcador seleccionado
+                📍 Mostrando todos los eventos
               </div>
             </div>
           </div>
@@ -551,7 +558,7 @@
                 </tr>
               </thead>
               <tbody id="tabla-evento-detalle">
-                <tr><td colspan="10" class="p-4 text-center text-slate-400">Selecciona un evento del mapa para ver los datos.</td></tr>
+                <tr><td colspan="10" class="p-4 text-center text-slate-400">Selecciona un evento del mapa o de la lista para ver los datos.</td></tr>
               </tbody>
             </table>
           </div>
@@ -681,6 +688,7 @@
     let datosFiltrados = [];
     let rawInventariosData = null;
     let mapaEventosObj = null;
+    let eventosGrupoSeleccionado = null; // null = mostrar todos los eventos
 
     let estadoPapeleria = { mes: null, ordenColumna: null, ordenDir: 'asc' };
     let estadoConsumibles = { mes: null, ordenColumna: null, ordenDir: 'asc' };
@@ -1248,23 +1256,32 @@
     }
 
     /* -------------------------------------------------------------------------- */
-    /* MAPA Y EVENTOS (AGRUPACIÓN < 30 METROS)                                    */
+    /* MAPA Y EVENTOS (AGRUPACIÓN < 30 METROS + LISTA GLOBAL Y BUSCADOR)          */
     /* -------------------------------------------------------------------------- */
 
     function inicializarMapaEventos(eventos) {
-      if (mapaEventosObj) return;
+      if (mapaEventosObj) {
+        aplicarFiltrosEventos();
+        return;
+      }
 
       mapaEventosObj = L.map('mapa-eventos').setView([20.6767, -103.3475], 11);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(mapaEventosObj);
 
       let grupos = [];
       (eventos || []).forEach(ev => {
+        const lat = Number(ev.latitud);
+        const lng = Number(ev.longitud);
+        // Solo agregar al mapa si tiene coordenadas válidas (evita errores que oculten marcadores)
+        if (!ev.latitud || !ev.longitud || isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) {
+          return;
+        }
         // Agrupamiento a menos de 30 metros
-        let grupo = grupos.find(g => calcularDistanciaMetros(g.lat, g.lng, ev.latitud, ev.longitud) <= 30);
+        let grupo = grupos.find(g => calcularDistanciaMetros(g.lat, g.lng, lat, lng) <= 30);
         if (grupo) {
           grupo.eventos.push(ev);
         } else {
-          grupos.push({ lat: ev.latitud, lng: ev.longitud, eventos: [ev] });
+          grupos.push({ lat: lat, lng: lng, eventos: [ev] });
         }
       });
 
@@ -1281,17 +1298,71 @@
         }).addTo(mapaEventosObj);
 
         marker.on('click', () => {
-          const select = document.getElementById("select-eventos-ubicacion");
-          select.innerHTML = g.eventos.map(e => `<option value="${e.id}">${e.nombreEvento} (${formatearFechaDDMMYYYY(e.inicioEvento)})</option>`).join("");
-          document.getElementById("tarjeta-contador-eventos").innerHTML = `📍 <strong>${cant}</strong> evento(s) realizado(s) en este lugar`;
-          mostrarDetalleEventoSeleccionado();
+          eventosGrupoSeleccionado = g.eventos;
+          document.getElementById("btn-limpiar-filtro-mapa").classList.remove("hidden");
+          aplicarFiltrosEventos();
         });
       });
+
+      // De inicio mostrar TODOS los eventos (tengan o no coordenadas)
+      eventosGrupoSeleccionado = null;
+      aplicarFiltrosEventos();
+    }
+
+    function limpiarFiltroMapaEventos() {
+      eventosGrupoSeleccionado = null;
+      document.getElementById("btn-limpiar-filtro-mapa").classList.add("hidden");
+      aplicarFiltrosEventos();
+    }
+
+    function aplicarFiltrosEventos() {
+      const todos = (rawInventariosData && rawInventariosData.eventos) ? rawInventariosData.eventos : [];
+      const busqueda = (document.getElementById("input-buscar-evento").value || "").toLowerCase().trim();
+
+      // Si hay búsqueda de texto, busca en TODOS los eventos sin importar su ubicación;
+      // si no hay búsqueda y hay una burbuja seleccionada, filtra solo los de esa burbuja.
+      const base = busqueda !== "" ? todos : (eventosGrupoSeleccionado || todos);
+
+      const filtrados = base.filter(ev => {
+        if (!busqueda) return true;
+        return [
+          ev.id,
+          ev.nombreEvento,
+          ev.nombreSolicitante,
+          ev.correo,
+          ev.tipoSolicitud,
+          ev.observaciones
+        ].some(v => String(v || "").toLowerCase().includes(busqueda));
+      });
+
+      const select = document.getElementById("select-eventos-ubicacion");
+      const contador = document.getElementById("tarjeta-contador-eventos");
+
+      if (filtrados.length === 0) {
+        select.innerHTML = `<option value="">Sin eventos que coincidan con el filtro...</option>`;
+        document.getElementById("tabla-evento-detalle").innerHTML = `<tr><td colspan="10" class="p-4 text-center text-slate-400">No se encontraron eventos.</td></tr>`;
+        contador.innerHTML = `📍 <strong>0</strong> evento(s) encontrado(s)`;
+        return;
+      }
+
+      select.innerHTML = filtrados.map(e =>
+        `<option value="${e.id}">${e.nombreEvento || 'Sin nombre'} (${formatearFechaDDMMYYYY(e.inicioEvento)})</option>`
+      ).join("");
+
+      if (busqueda !== "") {
+        contador.innerHTML = `🔎 <strong>${filtrados.length}</strong> evento(s) coinciden con la búsqueda (de ${todos.length} en total)`;
+      } else if (eventosGrupoSeleccionado) {
+        contador.innerHTML = `📍 <strong>${filtrados.length}</strong> evento(s) realizado(s) en este lugar`;
+      } else {
+        contador.innerHTML = `📍 Mostrando todos los eventos (<strong>${filtrados.length}</strong> en total)`;
+      }
+
+      mostrarDetalleEventoSeleccionado();
     }
 
     function mostrarDetalleEventoSeleccionado() {
       const idSel = document.getElementById("select-eventos-ubicacion").value;
-      if (!rawInventariosData || !rawInventariosData.eventos) return;
+      if (!rawInventariosData || !rawInventariosData.eventos || !idSel) return;
 
       const evento = rawInventariosData.eventos.find(e => e.id === idSel);
       if (!evento) return;
